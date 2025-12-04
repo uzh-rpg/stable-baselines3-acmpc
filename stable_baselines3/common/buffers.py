@@ -40,6 +40,7 @@ class BaseBuffer(ABC):
         buffer_size: int,
         observation_space: spaces.Space,
         action_space: spaces.Space,
+        state_space: spaces.Space,
         device: Union[th.device, str] = "auto",
         n_envs: int = 1,
     ):
@@ -47,9 +48,11 @@ class BaseBuffer(ABC):
         self.buffer_size = buffer_size
         self.observation_space = observation_space
         self.action_space = action_space
+        self.state_space = state_space
         self.obs_shape = get_obs_shape(observation_space)
 
         self.action_dim = get_action_dim(action_space)
+        self.state_dim = 13
         self.pos = 0
         self.full = False
         self.device = get_device(device)
@@ -341,13 +344,14 @@ class RolloutBuffer(BaseBuffer):
         buffer_size: int,
         observation_space: spaces.Space,
         action_space: spaces.Space,
+        state_space: spaces.Space,
         device: Union[th.device, str] = "auto",
         gae_lambda: float = 1,
         gamma: float = 0.99,
         n_envs: int = 1,
     ):
 
-        super().__init__(buffer_size, observation_space, action_space, device, n_envs=n_envs)
+        super().__init__(buffer_size, observation_space, action_space, state_space, device, n_envs=n_envs)
         self.gae_lambda = gae_lambda
         self.gamma = gamma
         self.observations, self.actions, self.rewards, self.advantages = None, None, None, None
@@ -359,6 +363,7 @@ class RolloutBuffer(BaseBuffer):
 
         self.observations = np.zeros((self.buffer_size, self.n_envs) + self.obs_shape, dtype=np.float32)
         self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=np.float32)
+        self.states = np.zeros((self.buffer_size, self.n_envs, self.state_dim), dtype=np.float32)
         self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
         self.returns = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
         self.episode_starts = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
@@ -409,6 +414,7 @@ class RolloutBuffer(BaseBuffer):
         self,
         obs: np.ndarray,
         action: np.ndarray,
+        state: np.ndarray,
         reward: np.ndarray,
         episode_start: np.ndarray,
         value: th.Tensor,
@@ -435,9 +441,11 @@ class RolloutBuffer(BaseBuffer):
 
         # Same reshape, for actions
         action = action.reshape((self.n_envs, self.action_dim))
+        state = state.reshape((self.n_envs, self.state_dim))
 
         self.observations[self.pos] = np.array(obs).copy()
         self.actions[self.pos] = np.array(action).copy()
+        self.states[self.pos] = np.array(state).copy()
         self.rewards[self.pos] = np.array(reward).copy()
         self.episode_starts[self.pos] = np.array(episode_start).copy()
         self.values[self.pos] = value.clone().cpu().numpy().flatten()
@@ -455,6 +463,7 @@ class RolloutBuffer(BaseBuffer):
             _tensor_names = [
                 "observations",
                 "actions",
+                "states",
                 "values",
                 "log_probs",
                 "advantages",
@@ -478,6 +487,7 @@ class RolloutBuffer(BaseBuffer):
         data = (
             self.observations[batch_inds],
             self.actions[batch_inds],
+            self.states[batch_inds],
             self.values[batch_inds].flatten(),
             self.log_probs[batch_inds].flatten(),
             self.advantages[batch_inds].flatten(),
